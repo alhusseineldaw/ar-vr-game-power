@@ -1,27 +1,103 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AR/VR Game Power</title>
-<style>body{margin:0;background:#0b1020;color:#fff;font-family:Arial;text-align:center}canvas{background:#141b36;display:block;margin:10px auto;border-radius:12px;max-width:96vw}</style></head>
-<body><h1>AR/VR Game Power</h1><p id="hud"></p><canvas id="game" width="720" height="460"></canvas>
-<p>Move with mouse or touch. Collect gold power cores, avoid red hazards.</p>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR/VR Game Power — Alhussein Eldaw</title>
+<meta name="description" content="Immersive AR/VR-ready browser game: collect power cores, dodge hazards, chain combos, use shield/magnet/slow-mo power-ups and climb levels.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:radial-gradient(1000px 600px at 50% -10%,#1d2b5c,#0b1020 60%);color:#e8eefc;min-height:100vh}
+.wrap{max-width:860px;margin:auto;padding:22px}h1{margin:6px 0;font-size:clamp(1.8rem,5vw,2.8rem)}h1 span{color:#38bdf8}.sub{color:#a9b8d8}
+.hud{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px;margin:16px 0}.stat{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:10px 14px}.stat b{display:block;font-size:1.35rem}.stat small{color:#a9b8d8;text-transform:uppercase;letter-spacing:.06em}
+canvas{width:100%;height:auto;background:linear-gradient(180deg,#101a3a,#0a0f24);border:1px solid rgba(255,255,255,.2);border-radius:18px;touch-action:none;display:block}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}button,select{font:inherit;font-weight:750;border-radius:999px;padding:11px 18px;border:0;cursor:pointer}button{background:#38bdf8;color:#04263b}button.ghost{background:rgba(255,255,255,.1);color:#e8eefc}select{background:#16224d;color:#e8eefc}
+.card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:18px;margin-top:16px}.card li{margin:5px 0}#msg{font-weight:800;min-height:1.4em;color:#facc15}footer{color:#8fa3c8;font-size:.9rem;margin:22px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>AR/VR <span>Game Power</span></h1>
+<p class="sub">Collect gold power cores, dodge red hazards, chain combos and grab power-ups. Move with mouse, touch or arrow/WASD keys. WebXR-ready design by Alhussein Eldaw, Rawabi Systems.</p>
+<div class="hud">
+<div class="stat"><small>Score</small><b id="score">0</b></div><div class="stat"><small>Best</small><b id="best">0</b></div>
+<div class="stat"><small>Lives</small><b id="lives">3</b></div><div class="stat"><small>Level</small><b id="level">1</b></div>
+<div class="stat"><small>Combo</small><b id="combo">x1</b></div><div class="stat"><small>Power</small><b id="power">—</b></div>
+</div>
+<canvas id="game" width="760" height="480" aria-label="Game arena"></canvas>
+<p id="msg" role="status">Press Start, then move to collect cores.</p>
+<div class="controls">
+<button id="start">▶ Start / Restart</button><button id="pause" class="ghost">⏸ Pause</button>
+<select id="difficulty" aria-label="Difficulty"><option value="0.8">Easy</option><option value="1" selected>Normal</option><option value="1.45">Hard</option></select>
+<button id="sound" class="ghost">🔊 Sound on</button><button id="xr" class="ghost">🥽 Check WebXR</button>
+</div>
+<div class="card"><h2>How to play</h2><ul>
+<li><strong>Gold core</strong> +10 points. Collect quickly to build a combo multiplier.</li>
+<li><strong>Red hazard</strong> costs a life. Three hits end the run.</li>
+<li><strong>Power-ups:</strong> 🛡 shield blocks one hit · 🧲 magnet pulls cores · 🐢 slow-mo slows hazards.</li>
+<li>Every 8 cores raises the level: hazards get faster and more numerous.</li>
+<li>Pause with the button or Space. Best score is saved on this device.</li></ul></div>
+<footer>AR/VR Game Power · github.com/alhusseineldaw/ar-vr-game-power</footer>
+</div>
 <script>
-const c=document.getElementById('game'),x=c.getContext('2d');
-let player={x:360,y:230,r:18},cores=[],hazards=[],score=0,lives=3,level=1,over=false;
-let best=+localStorage.getItem('gamePowerBest')||0;
-function spawn(){cores.push({x:30+Math.random()*660,y:30+Math.random()*400,r:12});
- hazards.push({x:30+Math.random()*660,y:30+Math.random()*400,r:14,vx:(Math.random()-.5)*(1+level*.4),vy:(Math.random()-.5)*(1+level*.4)});}
-for(let i=0;i<5;i++)spawn();
-c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();player.x=(e.clientX-r.left)*720/r.width;player.y=(e.clientY-r.top)*460/r.height;});
+const c=document.getElementById('game'),x=c.getContext('2d'),W=c.width,H=c.height;
+const $=id=>document.getElementById(id);
+let player,cores,hazards,pups,particles,score,lives,level,combo,comboTimer,collected,running=false,paused=false,over=false;
+let shieldUntil=0,magnetUntil=0,slowUntil=0,keys={},soundOn=true,best=+localStorage.getItem('gamePowerBest')||0;
+$('best').textContent=best;
+function reset(){player={x:W/2,y:H/2,r:18};cores=[];hazards=[];pups=[];particles=[];score=0;lives=3;level=1;combo=1;comboTimer=0;collected=0;over=false;paused=false;
+shieldUntil=magnetUntil=slowUntil=0;for(let i=0;i<5;i++)spawnCore();for(let i=0;i<3;i++)spawnHazard();hud();draw();}
+function rnd(a,b){return a+Math.random()*(b-a)}
+function spawnCore(){cores.push({x:rnd(30,W-30),y:rnd(30,H-30),r:11,pulse:Math.random()*6})}
+function spawnHazard(){const s=(1.1+level*0.25)*+$('difficulty').value,a=Math.random()*6.28;
+hazards.push({x:rnd(40,W-40),y:rnd(40,H-40),r:14,vx:Math.cos(a)*s,vy:Math.sin(a)*s})}
+function spawnPup(){const kinds=['shield','magnet','slow'];pups.push({x:rnd(40,W-40),y:rnd(40,H-40),r:14,kind:kinds[Math.floor(Math.random()*3)]})}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
-function tick(){x.clearRect(0,0,720,460);
- x.fillStyle='#38bdf8';x.beginPath();x.arc(player.x,player.y,player.r,0,7);x.fill();
- cores=cores.filter(o=>{x.fillStyle='#facc15';x.beginPath();x.arc(o.x,o.y,o.r,0,7);x.fill();
-  if(dist(player,o)<player.r+o.r){score+=10;if(score%100===0){level++;spawn();}spawn();return false;}return true;});
- hazards.forEach(h=>{h.x+=h.vx;h.y+=h.vy;if(h.x<20||h.x>700)h.vx*=-1;if(h.y<20||h.y>440)h.vy*=-1;
-  x.fillStyle='#ef4444';x.beginPath();x.arc(h.x,h.y,h.r,0,7);x.fill();
-  if(!over&&dist(player,h)<player.r+h.r){lives--;h.x=30;h.y=30;if(lives<=0){over=true;best=Math.max(best,score);localStorage.setItem('gamePowerBest',best);}}});
- document.getElementById('hud').textContent=over?`Game over! Score ${score} - Best ${best} - Refresh to play again`:`Score ${score} | Lives ${lives} | Level ${level} | Best ${best}`;
- requestAnimationFrame(tick);}
-tick();
-</script></body></html>
+function beep(f){if(!soundOn)return;try{const ctx=beep.ctx||(beep.ctx=new(window.AudioContext||window.webkitAudioContext)());
+const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f;g.gain.value=0.06;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.12)}catch(e){}}
+function burst(px,py,color){for(let i=0;i<14;i++)particles.push({x:px,y:py,vx:rnd(-2.4,2.4),vy:rnd(-2.4,2.4),life:26,color})}
+function hud(){$('score').textContent=score;$('lives').textContent='❤'.repeat(Math.max(lives,0))||'0';$('level').textContent=level;$('combo').textContent='x'+combo;
+const now=performance.now();$('power').textContent=now<shieldUntil?'🛡 Shield':now<magnetUntil?'🧲 Magnet':now<slowUntil?'🐢 Slow-mo':'—';}
+c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();player.x=(e.clientX-r.left)*W/r.width;player.y=(e.clientY-r.top)*H/r.height});
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' '){e.preventDefault();togglePause()}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function step(){if(!running||paused||over)return;const now=performance.now(),sp=4.2;
+if(keys.arrowleft||keys.a)player.x-=sp;if(keys.arrowright||keys.d)player.x+=sp;if(keys.arrowup||keys.w)player.y-=sp;if(keys.arrowdown||keys.s)player.y+=sp;
+player.x=Math.max(player.r,Math.min(W-player.r,player.x));player.y=Math.max(player.r,Math.min(H-player.r,player.y));
+if(comboTimer>0&&--comboTimer===0)combo=1;
+cores=cores.filter(o=>{o.pulse+=0.12;if(now<magnetUntil&&dist(player,o)<170){o.x+=(player.x-o.x)*0.06;o.y+=(player.y-o.y)*0.06}
+if(dist(player,o)<player.r+o.r){score+=10*combo;combo=Math.min(combo+1,8);comboTimer=240;collected++;burst(o.x,o.y,'#facc15');beep(740);
+if(collected%8===0){level++;spawnHazard();$('msg').textContent='Level '+level+'! Hazards are faster.';beep(980)}
+if(Math.random()<0.28)spawnPup();spawnCore();return false}return true});
+pups=pups.filter(p=>{if(dist(player,p)<player.r+p.r){const until=now+8000;
+if(p.kind==='shield')shieldUntil=until;if(p.kind==='magnet')magnetUntil=until;if(p.kind==='slow')slowUntil=until;
+$('msg').textContent='Power-up: '+p.kind+' for 8 seconds!';burst(p.x,p.y,'#38bdf8');beep(560);return false}return true});
+const slow=now<slowUntil?0.45:1;
+hazards.forEach(h=>{h.x+=h.vx*slow;h.y+=h.vy*slow;if(h.x<h.r||h.x>W-h.r)h.vx*=-1;if(h.y<h.r||h.y>H-h.r)h.vy*=-1;
+if(dist(player,h)<player.r+h.r){h.x=rnd(40,W-40);h.y=rnd(40,H-40);
+if(now<shieldUntil){shieldUntil=0;$('msg').textContent='Shield blocked the hit!';burst(player.x,player.y,'#38bdf8')}
+else{lives--;combo=1;burst(player.x,player.y,'#ef4444');beep(180);$('msg').textContent=lives>0?'Hit! '+lives+' live(s) left.':'Game over — press Start to play again.';
+if(lives<=0){over=true;running=false;if(score>best){best=score;localStorage.setItem('gamePowerBest',best);$('best').textContent=best}}}}});
+particles=particles.filter(p=>--p.life>0);particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy});hud();draw();requestAnimationFrame(step)}
+function circle(o,color,r){x.fillStyle=color;x.beginPath();x.arc(o.x,o.y,r||o.r,0,6.29);x.fill()}
+function draw(){x.clearRect(0,0,W,H);x.strokeStyle='rgba(56,189,248,.16)';
+for(let gx=0;gx<=W;gx+=48){x.beginPath();x.moveTo(gx,0);x.lineTo(gx,H);x.stroke()}
+for(let gy=0;gy<=H;gy+=48){x.beginPath();x.moveTo(0,gy);x.lineTo(W,gy);x.stroke()}
+cores.forEach(o=>circle(o,'#facc15',o.r+Math.sin(o.pulse)*2));
+hazards.forEach(h=>{circle(h,'#ef4444');x.fillStyle='#fff';x.font='bold 14px system-ui';x.textAlign='center';x.fillText('!',h.x,h.y+5)});
+const icons={shield:'🛡',magnet:'🧲',slow:'🐢'};pups.forEach(p=>{circle(p,'#164e7a');x.font='16px system-ui';x.textAlign='center';x.fillText(icons[p.kind],p.x,p.y+6)});
+particles.forEach(p=>circle(p,p.color,3));
+if(performance.now()<shieldUntil){x.strokeStyle='#38bdf8';x.lineWidth=3;x.beginPath();x.arc(player.x,player.y,player.r+8,0,6.29);x.stroke()}
+circle(player,'#38bdf8');circle(player,'#e0f2fe',8);
+if(over){x.fillStyle='rgba(4,10,30,.72)';x.fillRect(0,0,W,H);x.fillStyle='#fff';x.font='bold 42px system-ui';x.textAlign='center';x.fillText('GAME OVER',W/2,H/2-10);x.font='20px system-ui';x.fillText('Score '+score+' · Best '+best,W/2,H/2+28)}}
+function togglePause(){if(!running)return;paused=!paused;$('pause').textContent=paused?'▶ Resume':'⏸ Pause';
+$('msg').textContent=paused?'Paused.':'Playing…';if(!paused)requestAnimationFrame(step)}
+$('start').onclick=()=>{reset();running=true;$('msg').textContent='Go! Collect the gold cores.';requestAnimationFrame(step)};
+$('pause').onclick=togglePause;
+$('sound').onclick=e=>{soundOn=!soundOn;e.target.textContent=soundOn?'🔊 Sound on':'🔇 Sound off'};
+$('xr').onclick=async()=>{if(!navigator.xr){$('msg').textContent='WebXR is not available in this browser — the 2D game still works fully.';return}
+const ok=await navigator.xr.isSessionSupported('immersive-vr').catch(()=>false);
+$('msg').textContent=ok?'WebXR immersive-vr is supported on this device.':'WebXR exists, but immersive-vr is not supported here.'};
+reset();
+</script>
+</body>
+</html>
