@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AR/VR Game Power</title>
+<style>body{margin:0;background:#0b1020;color:#fff;font-family:Arial;text-align:center}canvas{background:#141b36;display:block;margin:10px auto;border-radius:12px;max-width:96vw}</style></head>
+<body><h1>AR/VR Game Power</h1><p id="hud"></p><canvas id="game" width="720" height="460"></canvas>
+<p>Move with mouse or touch. Collect gold power cores, avoid red hazards.</p>
+<script>
+const c=document.getElementById('game'),x=c.getContext('2d');
+let player={x:360,y:230,r:18},cores=[],hazards=[],score=0,lives=3,level=1,over=false;
+let best=+localStorage.getItem('gamePowerBest')||0;
+function spawn(){cores.push({x:30+Math.random()*660,y:30+Math.random()*400,r:12});
+ hazards.push({x:30+Math.random()*660,y:30+Math.random()*400,r:14,vx:(Math.random()-.5)*(1+level*.4),vy:(Math.random()-.5)*(1+level*.4)});}
+for(let i=0;i<5;i++)spawn();
+c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();player.x=(e.clientX-r.left)*720/r.width;player.y=(e.clientY-r.top)*460/r.height;});
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function tick(){x.clearRect(0,0,720,460);
+ x.fillStyle='#38bdf8';x.beginPath();x.arc(player.x,player.y,player.r,0,7);x.fill();
+ cores=cores.filter(o=>{x.fillStyle='#facc15';x.beginPath();x.arc(o.x,o.y,o.r,0,7);x.fill();
+  if(dist(player,o)<player.r+o.r){score+=10;if(score%100===0){level++;spawn();}spawn();return false;}return true;});
+ hazards.forEach(h=>{h.x+=h.vx;h.y+=h.vy;if(h.x<20||h.x>700)h.vx*=-1;if(h.y<20||h.y>440)h.vy*=-1;
+  x.fillStyle='#ef4444';x.beginPath();x.arc(h.x,h.y,h.r,0,7);x.fill();
+  if(!over&&dist(player,h)<player.r+h.r){lives--;h.x=30;h.y=30;if(lives<=0){over=true;best=Math.max(best,score);localStorage.setItem('gamePowerBest',best);}}});
+ document.getElementById('hud').textContent=over?`Game over! Score ${score} - Best ${best} - Refresh to play again`:`Score ${score} | Lives ${lives} | Level ${level} | Best ${best}`;
+ requestAnimationFrame(tick);}
+tick();
+</script></body></html>
